@@ -4,6 +4,7 @@ from AppKit import NSStatusWindowLevel
 from PySide6.QtWidgets import QWidget, QApplication
 from PySide6.QtCore import Qt, QRect, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QPainter, QColor, QPainterPath
+from ui.pomodoro import PomodoroWidget
 
 class Notch(QWidget):
 
@@ -15,8 +16,8 @@ class Notch(QWidget):
         self.collapsed_width = 200
         self.collapsed_height = 32
 
-        self.expanded_width = 460
-        self.expanded_height = 280
+        self.expanded_width = 420
+        self.expanded_height = 390
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -43,6 +44,14 @@ class Notch(QWidget):
                 self.collapsed_width,
                 self.collapsed_height
             )
+        )
+
+        self.pomodoro = PomodoroWidget(self)
+        self.pomodoro.setGeometry(15, 36, 390, 370)
+        self.pomodoro.hide()
+
+        self.animation.finished.connect(
+            self.on_animation_finished
         )
 
     # positions the notch window in the top center of the screen
@@ -106,6 +115,7 @@ class Notch(QWidget):
 
     # detects when the mouse leaves
     def leaveEvent(self, event):
+        self.pomodoro.hide()
         self.animate(self.collapsed_width, self.collapsed_height)
 
     def showEvent(self, event):
@@ -125,3 +135,10 @@ class Notch(QWidget):
                 self.width(), self.height()
             ).topLeft()
         )
+
+    def on_animation_finished(self):
+
+        if self.height() >= self.expanded_height:
+            self.pomodoro.show()
+        else:
+            self.pomodoro.hide()
