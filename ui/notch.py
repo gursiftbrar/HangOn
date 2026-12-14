@@ -13,7 +13,7 @@ class Notch(QWidget):
 
         super().__init__()
 
-        self.collapsed_width = 200
+        self.collapsed_width = 180
         self.collapsed_height = 32
 
         self.expanded_width = 420
