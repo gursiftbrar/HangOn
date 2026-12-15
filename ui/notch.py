@@ -23,6 +23,13 @@ from PySide6.QtGui import (
     QPainterPath
 )
 
+from PySide6.QtGui import (
+    QPainter,
+    QColor,
+    QPainterPath,
+    QCursor
+)
+
 from ui.pomodoro import PomodoroWidget
 from ui.shelf import ShelfWidget
 
@@ -39,7 +46,7 @@ class Notch(QWidget):
         # Dimensions for each widget
         self.widget_sizes = {
             "pomodoro": (420, 420),
-            "shelf": (490, 420)
+            "shelf": (620, 235)
         }
 
         self.current_widget = "pomodoro"
@@ -127,6 +134,7 @@ class Notch(QWidget):
         return QRect(x, y, width, height)
 
     # Draws the notch background
+    
     def paintEvent(self, event):
 
         painter = QPainter(self)
@@ -135,36 +143,76 @@ class Notch(QWidget):
             QPainter.RenderHint.Antialiasing
         )
 
-        painter.setBrush(QColor("#000000"))
         painter.setPen(Qt.PenStyle.NoPen)
 
-        width = self.width()
-        height = self.height()
-        radius = 15
+        w = self.width()
+        h = self.height()
 
         path = QPainterPath()
 
-        path.moveTo(0, 0)
-        path.lineTo(width, 0)
-        path.lineTo(width, height - radius)
+        if (
+            self.current_widget == "shelf"
+            and w > self.collapsed_width + 20
+            and h > 100
+        ):
 
-        path.quadTo(
-            width, height,
-            width - radius, height
-        )
+            center = w / 2
 
-        path.lineTo(radius, height)
+            neck_width = min(320, w - 60)
 
-        path.quadTo(
-            0, height,
-            0, height - radius
-        )
+            left = center - neck_width / 2
+            right = center + neck_width / 2
 
-        path.closeSubpath()
+            shoulder = 78
+            radius = 24
+
+            path.moveTo(left, 0)
+            path.lineTo(right, 0)
+
+            path.lineTo(right, 32)
+
+            path.cubicTo(
+                right, shoulder,
+                w, 32,
+                w, shoulder
+            )
+
+            path.lineTo(w, h - radius)
+
+            path.quadTo(w, h, w - radius, h)
+
+            path.lineTo(radius, h)
+
+            path.quadTo(0, h, 0, h - radius)
+
+            path.lineTo(0, shoulder)
+
+            path.cubicTo(
+                0, 32,
+                left, shoulder,
+                left, 32
+            )
+
+            path.closeSubpath()
+
+            painter.setBrush(QColor("#23212B"))
+
+        else:
+
+            radius = 15
+
+            path.moveTo(0, 0)
+            path.lineTo(w, 0)
+            path.lineTo(w, h - radius)
+            path.quadTo(w, h, w - radius, h)
+            path.lineTo(radius, h)
+            path.quadTo(0, h, 0, h - radius)
+            path.closeSubpath()
+
+            painter.setBrush(QColor("#000000"))
 
         painter.drawPath(path)
 
-    # Animates the notch dimensions
     def animate(self, width, height):
 
         self.animation.stop()
@@ -179,6 +227,7 @@ class Notch(QWidget):
 
         self.animation.start()
 
+        
     # Expands when the mouse enters
     def enterEvent(self, event):
 
@@ -193,9 +242,10 @@ class Notch(QWidget):
     # Collapses when the mouse leaves
     def leaveEvent(self, event):
 
-        self.is_expanded = False
+        if self.shelf.menu_open:
+            return
 
-        self.navigation.hide()
+        self.collapse_if_outside()
 
         for widget in self.widgets.values():
             widget.hide()
@@ -276,11 +326,13 @@ class Notch(QWidget):
         if not self.is_expanded:
             return
 
+        nav_width = 280
+
         self.navigation.setGeometry(
-            15,
+            (self.width() - nav_width) // 2,
             36,
-            self.width() - 30,
-            34
+            nav_width,
+            30
         )
 
         self.navigation.show()
@@ -320,4 +372,24 @@ class Notch(QWidget):
                 self.width(),
                 self.height()
             ).topLeft()
+        )
+
+    def collapse_if_outside(self):
+
+        if self.shelf.menu_open:
+            return
+
+        if self.geometry().contains(QCursor.pos()):
+            return
+
+        self.is_expanded = False
+
+        self.navigation.hide()
+
+        for widget in self.widgets.values():
+            widget.hide()
+
+        self.animate(
+            self.collapsed_width,
+            self.collapsed_height
         )
