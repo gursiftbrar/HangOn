@@ -6,6 +6,7 @@ from AppKit import NSStatusWindowLevel
 from PySide6.QtWidgets import (
     QWidget,
     QApplication,
+    QLabel,
     QPushButton,
     QHBoxLayout
 )
@@ -13,25 +14,58 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import (
     Qt,
     QRect,
+    QTimer,
     QPropertyAnimation,
-    QEasingCurve
-)
-
-from PySide6.QtGui import (
-    QPainter,
-    QColor,
-    QPainterPath
+    QEasingCurve, QBuffer, QByteArray, QIODevice, QSize, Slot
 )
 
 from PySide6.QtGui import (
     QPainter,
     QColor,
     QPainterPath,
-    QCursor
+    QCursor, QLinearGradient, QImageReader, QPixmap, QIcon, QPen
 )
 
 from ui.pomodoro import PomodoroWidget
-from ui.shelf import ShelfWidget
+from ui.webview import HangOnWebView
+
+from services.shelf_manager import ShelfManager
+from services.screenshot_manager import ScreenshotManager
+from services.bridge import HangOnBridge
+
+
+class ShelfBridge(HangOnBridge):
+    @Slot(str, result=str)
+    def getThumbnail(self, item_id):
+        import base64
+        from pathlib import Path
+        try:
+            item = self.manager.get_item(item_id)
+            if not item:
+                return ""
+            path = Path(item["path"]).resolve()
+            if not path.is_relative_to(self.manager.base_dir.resolve()):
+                return ""
+            if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".heic", ".tiff", ".bmp"}:
+                return ""
+            reader = QImageReader(str(path))
+            reader.setAutoTransform(True)
+            size = reader.size()
+            if not size.isValid():
+                return ""
+            reader.setScaledSize(size.scaled(QSize(220, 120), Qt.AspectRatioMode.KeepAspectRatio))
+            img = reader.read()
+            if img.isNull():
+                return ""
+            data = QByteArray()
+            buffer = QBuffer(data)
+            buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+            if not img.save(buffer, "PNG"):
+                return ""
+            return "data:image/png;base64," + base64.b64encode(bytes(data)).decode("ascii")
+        except Exception as error:
+            print("Thumbnail error:", error)
+            return ""
 
 
 class Notch(QWidget):
@@ -43,14 +77,17 @@ class Notch(QWidget):
         self.collapsed_width = 180
         self.collapsed_height = 32
 
-        # Dimensions for each widget
+        self.confirmation_width = 450
+
         self.widget_sizes = {
             "pomodoro": (420, 420),
-            "shelf": (620, 235)
+            "shelf": (620, 290)
         }
 
-        self.current_widget = "pomodoro"
-        self.is_expanded = False
+        self.current_widget = "shelf"
+        self._shelf_shape = True
+
+        self.state = "collapsed"
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -64,19 +101,178 @@ class Notch(QWidget):
             Qt.WidgetAttribute.WA_TranslucentBackground
         )
 
+        self.setAcceptDrops(True)
+
         self.screen = QApplication.primaryScreen().geometry()
 
-        # Window animation
-        self.animation = QPropertyAnimation(self, b"geometry")
-        self.animation.setDuration(300)
+        # ---------------------------------
+        # Shared storage backend
+        # ---------------------------------
+
+        self.manager = ShelfManager()
+
+        self.bridge = ShelfBridge(self.manager)
+
+        self.bridge.itemReceived.connect(
+            self.on_item_received
+        )
+
+        self.bridge.errorOccurred.connect(
+            lambda error: print("Shelf error:", error)
+        )
+
+        # ---------------------------------
+        # Screenshot watcher
+        # ---------------------------------
+
+        self.screenshot_manager = ScreenshotManager(
+            self.manager,
+            self
+        )
+
+        self.screenshot_manager.screenshot_received.connect(
+            self.on_screenshot_received
+        )
+
+        self.screenshot_manager.screenshot_error.connect(
+            lambda error: print("Screenshot error:", error)
+        )
+
+        # ---------------------------------
+        # Animation
+        # ---------------------------------
+
+        self.animation = QPropertyAnimation(
+            self, b"geometry"
+        )
+
+        self.animation.setDuration(360)
 
         self.animation.setEasingCurve(
-            QEasingCurve.Type.OutCubic
-        )
+            QEasingCurve.Type.InOutCubic
+)
 
         self.animation.finished.connect(
             self.on_animation_finished
         )
+
+        self.animation.valueChanged.connect(
+            lambda _: self.position_confirmation()
+        )
+
+        self.confirmation_timer = QTimer(self)
+
+        self.confirmation_timer.setSingleShot(True)
+
+        self.confirmation_timer.timeout.connect(
+            self.collapse
+        )
+
+        self.drag_leave_timer = QTimer(self)
+        self.drag_leave_timer.setSingleShot(True)
+
+        self.drag_leave_timer.timeout.connect(
+            self.check_drag_left
+        )
+
+        # ---------------------------------
+        # Native Pomodoro
+        # ---------------------------------
+
+        self.pomodoro = PomodoroWidget(self)
+
+        self.pomodoro.hide()
+
+        # ---------------------------------
+        # React Shelf
+        # ---------------------------------
+
+        self.shelf = HangOnWebView(
+            self.bridge,
+            self
+        )
+
+        self.shelf.setGeometry(0, 0, 620, 230)
+        self.shelf.hide()
+
+        self.shelf.fileDragStarted.connect(
+            self.expand_for_drop
+        )
+
+        self.shelf.fileDragEnded.connect(
+            self.schedule_drag_leave
+        )
+
+        self.shelf.filesDropped.connect(
+            self.receive_files
+        )
+
+        # ---------------------------------
+        # Navigation
+        # ---------------------------------
+
+        self.navigation = QWidget(self)
+
+        nav = QHBoxLayout(self.navigation)
+
+        nav.setContentsMargins(0, 0, 0, 0)
+        nav.setSpacing(10)
+
+        self.buttons = {}
+
+        for name in ["pomodoro", "shelf"]:
+
+            button = QPushButton()
+            button.setFixedSize(40, 40)
+            button.setToolTip(name.title())
+            button.setAccessibleName(name.title())
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+            button.clicked.connect(
+                lambda checked=False, n=name:
+                    self.switch_widget(n)
+            )
+
+            nav.addWidget(button)
+
+            self.buttons[name] = button
+
+        self.navigation.hide()
+
+        # ---------------------------------
+        # Compact notification
+        # ---------------------------------
+
+        self.confirmation_label = QLabel(
+            "✓ Saved to Shelf",
+            self
+        )
+
+        self.confirmation_label.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+
+        self.confirmation_label.setStyleSheet("""
+            color: #B5E9E2;
+            background: transparent;
+            font-size: 10px;
+            font-weight: 600;
+        """)
+
+        self.count_label = QLabel(self)
+
+        self.count_label.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+
+        self.count_label.setStyleSheet("""
+            color: #EEEEEE;
+            background: transparent;
+            font-size: 10px;
+        """)
+
+        self.confirmation_label.hide()
+        self.count_label.hide()
 
         self.setGeometry(
             self.centered_geometry(
@@ -85,275 +281,29 @@ class Notch(QWidget):
             )
         )
 
-        # Initialize both widgets
-        self.pomodoro = PomodoroWidget(self)
-        self.pomodoro.hide()
-
-        self.shelf = ShelfWidget(self)
-        self.shelf.hide()
-
-        self.widgets = {
-            "pomodoro": self.pomodoro,
-            "shelf": self.shelf
-        }
-
-        # Navigation bar
-        self.navigation = QWidget(self)
-
-        nav_layout = QHBoxLayout(self.navigation)
-        nav_layout.setContentsMargins(0, 0, 0, 0)
-        nav_layout.setSpacing(8)
-
-        self.pomodoro_button = QPushButton("Pomodoro")
-        self.shelf_button = QPushButton("Shelf")
-
-        self.pomodoro_button.clicked.connect(
-            lambda: self.switch_widget("pomodoro")
-        )
-
-        self.shelf_button.clicked.connect(
-            lambda: self.switch_widget("shelf")
-        )
-
-        nav_layout.addWidget(self.pomodoro_button)
-        nav_layout.addWidget(self.shelf_button)
-
-        self.navigation.hide()
-
         self.update_navigation()
 
-    # Positions the notch at the top center
+        self.animation.valueChanged.connect(
+            self.update_content_geometry
+        )
+
+    # ---------------------------------
+    # Native window positioning
+    # ---------------------------------
+
     def centered_geometry(self, width, height):
 
         x = self.screen.x() + (
             self.screen.width() - width
         ) // 2
 
-        y = self.screen.y()
-
-        return QRect(x, y, width, height)
-
-    # Draws the notch background
-    
-    def paintEvent(self, event):
-
-        painter = QPainter(self)
-
-        painter.setRenderHint(
-            QPainter.RenderHint.Antialiasing
+        return QRect(
+            x,
+            self.screen.y(),
+            width,
+            height
         )
 
-        painter.setPen(Qt.PenStyle.NoPen)
-
-        w = self.width()
-        h = self.height()
-
-        path = QPainterPath()
-
-        if (
-            self.current_widget == "shelf"
-            and w > self.collapsed_width + 20
-            and h > 100
-        ):
-
-            center = w / 2
-
-            neck_width = min(320, w - 60)
-
-            left = center - neck_width / 2
-            right = center + neck_width / 2
-
-            shoulder = 78
-            radius = 24
-
-            path.moveTo(left, 0)
-            path.lineTo(right, 0)
-
-            path.lineTo(right, 32)
-
-            path.cubicTo(
-                right, shoulder,
-                w, 32,
-                w, shoulder
-            )
-
-            path.lineTo(w, h - radius)
-
-            path.quadTo(w, h, w - radius, h)
-
-            path.lineTo(radius, h)
-
-            path.quadTo(0, h, 0, h - radius)
-
-            path.lineTo(0, shoulder)
-
-            path.cubicTo(
-                0, 32,
-                left, shoulder,
-                left, 32
-            )
-
-            path.closeSubpath()
-
-            painter.setBrush(QColor("#23212B"))
-
-        else:
-
-            radius = 15
-
-            path.moveTo(0, 0)
-            path.lineTo(w, 0)
-            path.lineTo(w, h - radius)
-            path.quadTo(w, h, w - radius, h)
-            path.lineTo(radius, h)
-            path.quadTo(0, h, 0, h - radius)
-            path.closeSubpath()
-
-            painter.setBrush(QColor("#000000"))
-
-        painter.drawPath(path)
-
-    def animate(self, width, height):
-
-        self.animation.stop()
-
-        self.animation.setStartValue(
-            self.geometry()
-        )
-
-        self.animation.setEndValue(
-            self.centered_geometry(width, height)
-        )
-
-        self.animation.start()
-
-        
-    # Expands when the mouse enters
-    def enterEvent(self, event):
-
-        self.is_expanded = True
-
-        width, height = self.widget_sizes[
-            self.current_widget
-        ]
-
-        self.animate(width, height)
-
-    # Collapses when the mouse leaves
-    def leaveEvent(self, event):
-
-        if self.shelf.menu_open:
-            return
-
-        self.collapse_if_outside()
-
-        for widget in self.widgets.values():
-            widget.hide()
-
-        self.animate(
-            self.collapsed_width,
-            self.collapsed_height
-        )
-
-    # Switches between Pomodoro and Shelf
-    def switch_widget(self, name):
-
-        if name not in self.widgets:
-            return
-
-        if name == self.current_widget:
-            return
-
-        for widget in self.widgets.values():
-            widget.hide()
-
-        self.current_widget = name
-
-        self.update_navigation()
-
-        if self.is_expanded:
-
-            width, height = self.widget_sizes[name]
-
-            self.animate(width, height)
-
-    # Highlights the active navigation button
-    def update_navigation(self):
-
-        active_style = """
-            QPushButton {
-                background: rgba(255, 255, 255, 45);
-                color: #B5E9E2;
-                border: 1px solid rgba(255, 255, 255, 45);
-                border-radius: 15px;
-                font-size: 12px;
-                font-weight: 600;
-                padding: 7px 14px;
-            }
-        """
-
-        inactive_style = """
-            QPushButton {
-                background: rgba(255, 255, 255, 15);
-                color: #AAAAAA;
-                border: 1px solid rgba(255, 255, 255, 20);
-                border-radius: 15px;
-                font-size: 12px;
-                padding: 7px 14px;
-            }
-
-            QPushButton:hover {
-                background: rgba(255, 255, 255, 30);
-                color: white;
-            }
-        """
-
-        self.pomodoro_button.setStyleSheet(
-            active_style
-            if self.current_widget == "pomodoro"
-            else inactive_style
-        )
-
-        self.shelf_button.setStyleSheet(
-            active_style
-            if self.current_widget == "shelf"
-            else inactive_style
-        )
-
-    # Displays the selected widget after animation
-    def on_animation_finished(self):
-
-        if not self.is_expanded:
-            return
-
-        nav_width = 280
-
-        self.navigation.setGeometry(
-            (self.width() - nav_width) // 2,
-            36,
-            nav_width,
-            30
-        )
-
-        self.navigation.show()
-
-        for widget in self.widgets.values():
-            widget.hide()
-
-        active_widget = self.widgets[
-            self.current_widget
-        ]
-
-        active_widget.setGeometry(
-            15,
-            82,
-            self.width() - 30,
-            self.height() - 97
-        )
-
-        active_widget.show()
-
-    # Configures the native macOS window
     def showEvent(self, event):
 
         super().showEvent(event)
@@ -365,31 +315,424 @@ class Notch(QWidget):
         native_window = native_view.window()
 
         native_window.setLevel_(NSStatusWindowLevel)
+
         native_window.setHasShadow_(False)
 
-        self.move(
-            self.centered_geometry(
-                self.width(),
-                self.height()
-            ).topLeft()
-        )
+    # ---------------------------------
+    # Notch background
+    # ---------------------------------
 
-    def collapse_if_outside(self):
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        w, h = self.width(), self.height()
+        path = QPainterPath()
 
-        if self.shelf.menu_open:
-            return
+        # Draw the Shelf background natively, including during collapse.
+        if self._shelf_shape and h > 32:
+            t = max(0.0, min(1.0, (h - 32) / 258.0))
+            body = 32 + 198 * t
+            center = w / 2
+            neck = min(90, center)
+            left, right = center - neck, center + neck
+            radius = min(26 * t + 12 * (1 - t), body / 2, center)
+            shoulder = min(32 + 16 * t, body - radius)
+            side = min(32 + 78 * t, body - radius)
+            path.moveTo(left, 0)
+            path.lineTo(right, 0)
+            path.lineTo(right, shoulder)
+            path.cubicTo(right, shoulder + 38*t, w, 32 + 6*t, w, side)
+            path.lineTo(w, body - radius)
+            path.quadTo(w, body, w-radius, body)
+            path.lineTo(radius, body)
+            path.quadTo(0, body, 0, body-radius)
+            path.lineTo(0, side)
+            path.cubicTo(0, 32 + 6*t, left, shoulder + 38*t, left, shoulder)
+            path.closeSubpath()
+            gradient = QLinearGradient(0, 0, 0, body)
+            gradient.setColorAt(0, QColor("#000000"))
+            gradient.setColorAt(0.45, QColor("#1D1B25"))
+            gradient.setColorAt(1, QColor(48, 44, 59, 246))
+            painter.setBrush(gradient)
+        else:
+            # Preserve the existing native Pomodoro / compact shape.
+            r = min(16, h / 2)
+            path.moveTo(0, 0)
+            path.lineTo(w, 0)
+            path.lineTo(w, h-r)
+            path.quadTo(w, h, w-r, h)
+            path.lineTo(r, h)
+            path.quadTo(0, h, 0, h-r)
+            path.closeSubpath()
+            painter.setBrush(QColor("#000000"))
+        painter.drawPath(path)
 
-        if self.geometry().contains(QCursor.pos()):
-            return
+    # ---------------------------------
+    # Animation
+    # ---------------------------------
 
-        self.is_expanded = False
+    def animate(self, width, height):
+        self.animation.stop()
+        self._shelf_shape = self.current_widget == "shelf" and self.state != "confirmation"
+        self.animation.setDuration(360)
+        self.animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.animation.setStartValue(self.geometry())
+        self.animation.setEndValue(self.centered_geometry(width, height))
+        self.animation.start()
+        self.update()
 
+    def hide_content(self):
+
+        self.shelf.hide()
+        self.pomodoro.hide()
         self.navigation.hide()
 
-        for widget in self.widgets.values():
-            widget.hide()
+        self.confirmation_label.hide()
+        self.count_label.hide()
+
+    def expand(self):
+
+        self.confirmation_timer.stop()
+
+        self.hide_content()
+
+        self.state = "expanded"
+
+        width, height = self.widget_sizes[
+            self.current_widget
+        ]
+
+        self.animate(width, height)
+
+    def collapse(self):
+
+        self.confirmation_timer.stop()
+        self.drag_leave_timer.stop()
+
+        self.state = "collapsed"
+
+        self.hide_content()
 
         self.animate(
             self.collapsed_width,
             self.collapsed_height
         )
+
+    # ---------------------------------
+    # Hover events
+    # ---------------------------------
+
+    def enterEvent(self, event):
+
+        if self.state == "collapsed":
+            self.expand()
+
+    def leaveEvent(self, event):
+
+        if self.state in (
+            "confirmation", "dragging"
+        ):
+            return
+
+        QTimer.singleShot(
+            150,
+            self.collapse_if_outside
+        )
+
+    def collapse_if_outside(self):
+
+        if self.state != "expanded":
+            return
+
+        if not self.geometry().contains(
+            QCursor.pos()
+        ):
+            self.collapse()
+
+    # ---------------------------------
+    # Widget navigation
+    # ---------------------------------
+
+    def switch_widget(self, name):
+
+        self.current_widget = name
+
+        self.update_navigation()
+
+        self.expand()
+
+    def update_navigation(self):
+        for name, button in self.buttons.items():
+            active = name == self.current_widget
+            color = QColor("#B5E9E2" if active else "#A6A3B0")
+            pix = QPixmap(22, 22)
+            pix.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pix)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = QPen(color)
+            pen.setWidthF(1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            if name == "pomodoro":
+                painter.drawEllipse(4, 5, 14, 14)
+                painter.drawLine(11, 8, 11, 12)
+                painter.drawLine(11, 12, 14, 14)
+                painter.drawLine(9, 2, 13, 2)
+            else:
+                path = QPainterPath()
+                path.moveTo(3, 6)
+                path.lineTo(9, 6)
+                path.lineTo(11, 9)
+                path.lineTo(19, 9)
+                path.lineTo(19, 18)
+                path.lineTo(3, 18)
+                path.closeSubpath()
+                painter.drawPath(path)
+            painter.end()
+            button.setIcon(QIcon(pix))
+            button.setIconSize(QSize(22, 22))
+            background = "#35343F" if active else "#18171E"
+            border = "rgba(181,233,226,90)" if active else "rgba(255,255,255,35)"
+            button.setStyleSheet(f"""
+                QPushButton {{ background: {background}; border: 1px solid {border}; border-radius: 20px; padding: 0; }}
+                QPushButton:hover {{ background: #484650; }}
+                QPushButton:pressed {{ background: #575561; }}
+            """)
+
+    def update_content_geometry(self, value=None):
+        self.update()
+        if self.state not in ("expanded", "dragging"):
+            return
+        w, h = self.width(), self.height()
+        if self.current_widget == "shelf":
+            # Keep WebEngine fixed-size and hidden until the native shape is ready.
+            # Never resize the browser on every animation frame.
+            return
+        if w < 300 or h < 100:
+            return
+        self.pomodoro.setGeometry(15, 36, w-30, max(1, h-96))
+        self.pomodoro.show()
+        self.navigation.setGeometry((w-90)//2, h-50, 90, 40)
+        self.navigation.show()
+        self.navigation.raise_()
+
+    def on_animation_finished(self):
+        if self.state not in ("expanded", "dragging"):
+            return
+        if self.current_widget == "shelf":
+            self.shelf.setGeometry(0, 0, 620, 230)
+            self.shelf.show()
+            self.shelf.notify_frontend("hangon-shelf-reveal")
+            self.navigation.setGeometry((self.width()-90)//2, 240, 90, 40)
+            self.navigation.show()
+            self.navigation.raise_()
+            if self.state == "dragging":
+                self.shelf.notify_frontend("hangon-drag-start")
+        else:
+            self.update_content_geometry()
+
+    # ---------------------------------
+    # Screenshot confirmation
+    # ---------------------------------
+
+    def on_screenshot_received(self, name):
+
+        print("Screenshot saved:", name)
+
+        self.bridge.refresh()
+
+        self.show_confirmation()
+
+    def on_item_received(self, name):
+
+        print("File saved:", name)
+
+        # Files dropped into the tray receive
+        # one confirmation after the entire drop.
+        if self.state != "dragging":
+            self.show_confirmation()
+
+    def position_confirmation(self):
+
+        if self.state != "confirmation":
+            return
+
+        side_width = max(
+            0,
+            (self.width() - self.collapsed_width) // 2
+        )
+
+        self.confirmation_label.setGeometry(
+            0,
+            0,
+            side_width,
+            32
+        )
+
+        self.count_label.setGeometry(
+            self.width() - side_width,
+            0,
+            side_width,
+            32
+        )
+
+        if side_width >= 110:
+            self.confirmation_label.show()
+            self.count_label.show()
+
+    def show_confirmation(self):
+
+        # Do not interrupt someone already
+        # using the expanded interface.
+        if self.state in (
+            "expanded", "dragging"
+        ):
+            return
+
+        self.confirmation_timer.stop()
+
+        self.hide_content()
+
+        self.state = "confirmation"
+
+        count = len(self.manager.get_items())
+
+        self.count_label.setText(
+            f"Shelf · {count}"
+        )
+
+        self.animate(
+            self.confirmation_width,
+            self.collapsed_height
+        )
+
+        self.confirmation_timer.start(2200)
+
+    # ---------------------------------
+    # Automatic drag expansion
+    # ---------------------------------
+
+    def expand_for_drop(self):
+
+        self.drag_leave_timer.stop()
+
+        if self.state == "dragging":
+            return
+
+        self.confirmation_timer.stop()
+
+        self.hide_content()
+
+        self.current_widget = "shelf"
+
+        self.state = "dragging"
+
+        self.update_navigation()
+
+        self.animate(
+            *self.widget_sizes["shelf"]
+        )
+
+    def schedule_drag_leave(self):
+
+        self.drag_leave_timer.start(200)
+
+    def check_drag_left(self):
+
+        if self.state != "dragging":
+            return
+
+        if not self.geometry().contains(
+            QCursor.pos()
+        ):
+
+            self.shelf.notify_frontend(
+                "hangon-drag-end"
+            )
+
+            self.collapse()
+
+        else:
+            self.drag_leave_timer.start(200)
+
+    def local_files(self, event):
+
+        return [
+            url.toLocalFile()
+            for url in event.mimeData().urls()
+            if url.isLocalFile()
+        ]
+
+    def dragEnterEvent(self, event):
+
+        if self.local_files(event):
+
+            event.setDropAction(
+                Qt.DropAction.CopyAction
+            )
+
+            event.accept()
+
+            self.expand_for_drop()
+
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+
+        if self.local_files(event):
+
+            self.drag_leave_timer.stop()
+
+            event.setDropAction(
+                Qt.DropAction.CopyAction
+            )
+
+            event.accept()
+
+    def dragLeaveEvent(self, event):
+
+        self.schedule_drag_leave()
+        event.accept()
+
+    def dropEvent(self, event):
+
+        paths = self.local_files(event)
+
+        if not paths:
+            event.ignore()
+            return
+
+        self.receive_files(paths)
+
+        event.setDropAction(
+            Qt.DropAction.CopyAction
+        )
+
+        event.accept()
+
+    def receive_files(self, paths):
+
+        self.drag_leave_timer.stop()
+
+        self.state = "dragging"
+
+        successful = 0
+
+        for path in paths:
+
+            if self.bridge.add_native_file(path):
+                successful += 1
+
+        self.shelf.notify_frontend(
+            "hangon-drag-end"
+        )
+
+        self.state = "collapsed"
+
+        if successful:
+            self.show_confirmation()
+        else:
+            self.collapse()
