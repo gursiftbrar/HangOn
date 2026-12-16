@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtGui import QGuiApplication, QImage
 
 
 class ScreenshotManager(QObject):
@@ -88,6 +89,15 @@ class ScreenshotManager(QObject):
                     path.unlink()
 
                     self.processed.add(key)
+
+                    # Automatically copy the screenshot to the clipboard.
+                    image = QImage(str(item["path"]))
+
+                    if not image.isNull():
+                        app = QGuiApplication.instance()
+
+                        if isinstance(app, QGuiApplication):
+                            app.clipboard().setImage(image)
 
                     self.screenshot_received.emit(
                         item["name"]

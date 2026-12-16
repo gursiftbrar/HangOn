@@ -20,6 +20,8 @@ function FileCard({
   onSelect: () => void;
 }) {
   const [thumbnail, setThumbnail] = useState("");
+  const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+  const dragStarted = useRef(false);
   const isImage = item.type === "screenshot" || /\.(png|jpe?g|webp|heic|tiff|bmp)$/i.test(item.extension);
   useEffect(() => {
     let active = true;
@@ -30,10 +32,67 @@ function FileCard({
     return () => { active = false; };
   }, [bridge, item.id, isImage]);
   return (
-    <article
-  className={`file-card ${selected ? "selected" : ""}`}
-  title={item.name}
-  onClick={onSelect}
+  <article
+    className={`file-card ${selected ? "selected" : ""}`}
+    title={item.name}
+
+    onPointerDown={event => {
+      if (event.button !== 0) return;
+
+      if (
+        event.target instanceof Element &&
+        event.target.closest("button")
+      ) return;
+
+      dragStarted.current = false;
+
+      dragOrigin.current = {
+        x: event.clientX,
+        y: event.clientY
+      };
+
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }}
+
+    onPointerMove={event => {
+      if (!dragOrigin.current || dragStarted.current) return;
+      if (!(event.buttons & 1) || !bridge) return;
+
+      const distance = Math.hypot(
+        event.clientX - dragOrigin.current.x,
+        event.clientY - dragOrigin.current.y
+      );
+
+      if (distance >= 6) {
+        dragStarted.current = true;
+        dragOrigin.current = null;
+
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+
+        bridge.startFileDrag(item.id);
+      }
+    }}
+
+    onPointerUp={() => {
+      dragOrigin.current = null;
+    }}
+
+    onPointerCancel={() => {
+      dragOrigin.current = null;
+    }}
+
+    onDragStart={event => event.preventDefault()}
+
+    onClick={() => {
+      if (dragStarted.current) {
+        dragStarted.current = false;
+        return;
+      }
+
+      onSelect();
+    }}
 >
       <div className="file-preview">
         {thumbnail ? <img src={thumbnail} alt="" draggable={false} /> : item.extension.toLowerCase() === ".pdf" ? (

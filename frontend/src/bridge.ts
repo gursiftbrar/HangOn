@@ -20,6 +20,7 @@ export interface HangOnBridge {
   removeItem: (id: string) => void;
   togglePin: (id: string) => void;
   openShelfFolder: () => void;
+  startFileDrag(id: string): void;
   shelfChanged: QtSignal<string>;
   itemReceived: QtSignal<string>;
   errorOccurred: QtSignal<string>;

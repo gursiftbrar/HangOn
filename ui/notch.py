@@ -115,7 +115,7 @@ class Notch(QWidget):
 
         self.manager = ShelfManager()
 
-        self.bridge = ShelfBridge(self.manager)
+        self.bridge = ShelfBridge(self.manager, self)
 
         self.bridge.itemReceived.connect(
             self.on_item_received
