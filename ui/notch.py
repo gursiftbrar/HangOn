@@ -79,9 +79,13 @@ class Notch(QWidget):
 
         self.confirmation_width = 450
 
+        self.shelf_width = 480
+        self.shelf_body_height = 220
+        self.drag_height = 42
+
         self.widget_sizes = {
             "pomodoro": (420, 420),
-            "shelf": (620, 290)
+            "shelf": (480, 268)
         }
 
         self.current_widget = "shelf"
@@ -243,6 +247,40 @@ class Notch(QWidget):
         # Compact notification
         # ---------------------------------
 
+        self.compact_title = QLabel("Shelf", self)
+
+        self.compact_title.setStyleSheet("""
+            color: white;
+            background: transparent;
+            font-size: 12px;
+            font-weight: 500;
+        """)
+
+        self.compact_count = QLabel(self)
+
+        self.compact_count.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+
+        self.compact_count.setStyleSheet("""
+            color: white;
+            background: transparent;
+            border: 1px solid #41D65F;
+            border-radius: 10px;
+            font-size: 9px;
+        """)
+
+        self.compact_title.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        )
+
+        self.compact_count.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        )
+
+        self.compact_title.hide()
+        self.compact_count.hide()
+
         self.confirmation_label = QLabel(
             "✓ Saved to Shelf",
             self
@@ -321,51 +359,50 @@ class Notch(QWidget):
     # ---------------------------------
     # Notch background
     # ---------------------------------
-
+    
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        painter.setCompositionMode(
+            QPainter.CompositionMode.CompositionMode_Source
+        )
+
+        painter.fillRect(
+            self.rect(),
+            Qt.GlobalColor.transparent
+        )
+
+        painter.setCompositionMode(
+            QPainter.CompositionMode.CompositionMode_SourceOver
+        )
+
+        painter.setRenderHint(
+            QPainter.RenderHint.Antialiasing
+        )
+
         painter.setPen(Qt.PenStyle.NoPen)
-        w, h = self.width(), self.height()
+        painter.setBrush(QColor("#000000"))
+
+        w = self.width()
+        h = self.height()
+
+        if self._shelf_shape:
+            body = min(h, self.shelf_body_height)
+            radius = min(8, body / 2, w / 2)
+        else:
+            body = h
+            radius = min(16, h / 2, w / 2)
+
         path = QPainterPath()
 
-        # Draw the Shelf background natively, including during collapse.
-        if self._shelf_shape and h > 32:
-            t = max(0.0, min(1.0, (h - 32) / 258.0))
-            body = 32 + 198 * t
-            center = w / 2
-            neck = min(90, center)
-            left, right = center - neck, center + neck
-            radius = min(26 * t + 12 * (1 - t), body / 2, center)
-            shoulder = min(32 + 16 * t, body - radius)
-            side = min(32 + 78 * t, body - radius)
-            path.moveTo(left, 0)
-            path.lineTo(right, 0)
-            path.lineTo(right, shoulder)
-            path.cubicTo(right, shoulder + 38*t, w, 32 + 6*t, w, side)
-            path.lineTo(w, body - radius)
-            path.quadTo(w, body, w-radius, body)
-            path.lineTo(radius, body)
-            path.quadTo(0, body, 0, body-radius)
-            path.lineTo(0, side)
-            path.cubicTo(0, 32 + 6*t, left, shoulder + 38*t, left, shoulder)
-            path.closeSubpath()
-            gradient = QLinearGradient(0, 0, 0, body)
-            gradient.setColorAt(0, QColor("#000000"))
-            gradient.setColorAt(0.45, QColor("#1D1B25"))
-            gradient.setColorAt(1, QColor(48, 44, 59, 246))
-            painter.setBrush(gradient)
-        else:
-            # Preserve the existing native Pomodoro / compact shape.
-            r = min(16, h / 2)
-            path.moveTo(0, 0)
-            path.lineTo(w, 0)
-            path.lineTo(w, h-r)
-            path.quadTo(w, h, w-r, h)
-            path.lineTo(r, h)
-            path.quadTo(0, h, 0, h-r)
-            path.closeSubpath()
-            painter.setBrush(QColor("#000000"))
+        path.moveTo(0, 0)
+        path.lineTo(w, 0)
+        path.lineTo(w, body - radius)
+        path.quadTo(w, body, w - radius, body)
+        path.lineTo(radius, body)
+        path.quadTo(0, body, 0, body - radius)
+        path.closeSubpath()
+
         painter.drawPath(path)
 
     # ---------------------------------
@@ -390,6 +427,9 @@ class Notch(QWidget):
 
         self.confirmation_label.hide()
         self.count_label.hide()
+
+        self.compact_title.hide()
+        self.compact_count.hide()
 
     def expand(self):
 
@@ -518,20 +558,56 @@ class Notch(QWidget):
         self.navigation.show()
         self.navigation.raise_()
 
+    
     def on_animation_finished(self):
-        if self.state not in ("expanded", "dragging"):
+
+        if self.state == "dragging":
+
+            self.compact_title.setGeometry(
+                18, 10, 100, 22
+            )
+
+            self.compact_count.setGeometry(
+                self.width() - 70,
+                11,
+                52,
+                20
+            )
+
+            self.compact_title.show()
+            self.compact_count.show()
+
             return
+
+        if self.state != "expanded":
+            return
+
         if self.current_widget == "shelf":
-            self.shelf.setGeometry(0, 0, 620, 230)
+
+            self.shelf.setGeometry(
+                0, 0, 480, 220
+            )
+
             self.shelf.show()
-            self.shelf.notify_frontend("hangon-shelf-reveal")
-            self.navigation.setGeometry((self.width()-90)//2, 240, 90, 40)
+
+            self.shelf.notify_frontend(
+                "hangon-shelf-reveal"
+            )
+
+            self.navigation.setGeometry(
+                (self.width() - 90) // 2,
+                228,
+                90,
+                40
+            )
+
             self.navigation.show()
             self.navigation.raise_()
-            if self.state == "dragging":
-                self.shelf.notify_frontend("hangon-drag-start")
+
         else:
+
             self.update_content_geometry()
+
 
     # ---------------------------------
     # Screenshot confirmation
@@ -631,9 +707,17 @@ class Notch(QWidget):
 
         self.update_navigation()
 
-        self.animate(
-            *self.widget_sizes["shelf"]
+        count = len(self.manager.get_items())
+
+        self.compact_count.setText(
+            f"{count} {'Item' if count == 1 else 'Items'}"
         )
+
+        self.animate(
+            self.shelf_width,
+            self.drag_height
+        )
+
 
     def schedule_drag_leave(self):
 

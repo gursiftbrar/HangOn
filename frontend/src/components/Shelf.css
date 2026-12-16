@@ -10,21 +10,27 @@
 }
 .notch-item-count {
   position: absolute;
-  top: 34px;
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: 62px;
-  height: 21px;
+  top: 79px;
+  right: 25px;
+  left: auto;
+  transform: none;
+
+  min-width: 65px;
+  height: 26px;
+
   display: grid;
   place-items: center;
-  padding: 0 10px;
-  border-radius: 12px;
-  background: rgba(181,233,226,.07);
-  border: 1px solid rgba(181,233,226,.23);
-  color: #b5e9e2;
-  font-size: 10px;
+  padding: 0 12px;
+
+  border-radius: 20px;
+  background: transparent;
+  border: 1px solid #41D65F;
+
+  color: #FFFFFF;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  z-index: 5;
 }
 .shelf-header {
   position: absolute;
@@ -73,31 +79,19 @@ button { font: inherit; }
 .drop-zone {
   position: absolute;
   top: 113px;
-  left: 14px;
-  right: 14px;
+  left: 25px;
+  right: 25px;
   bottom: 14px;
-  border: 1px dashed rgba(255,255,255,.22);
-  border-radius: 16px;
-  background: rgba(255,255,255,.025);
+
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  border-radius: 24px;
+
+  background: transparent;
   overflow: hidden;
 }
-.drop-zone.dragging { border-color: #b5e9e2; background: rgba(181,233,226,.08); }
-.file-list { display: flex; align-items: center; gap: 10px; padding: 9px 10px; width: 100%; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.file-list::-webkit-scrollbar { display: none; }
-.file-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 0 0 101px;
-  width: 101px;
-  height: 83px;
-  padding: 7px 7px 4px;
-  border-radius: 10px;
-  background: rgba(255,255,255,.055);
-  border: 1px solid rgba(255,255,255,.12);
-  overflow: hidden;
-  transition: background .16s, border-color .16s;
+.drop-zone.dragging {
+  border-color: #41D65F;
+  background: rgba(65, 214, 95, 0.05);
 }
 .file-card:hover { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.20); }
 .file-preview { width: 100%; height: 45px; flex: 0 0 45px; display: grid; place-items: center; color: #b8b3c4; }
@@ -113,7 +107,188 @@ button { font: inherit; }
 .file-action:hover { background: #4a4653; }
 .empty-state, .drop-more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: #aaa5b4; font-size: 10px; }
 .empty-state { height: 100%; }
-.empty-state strong { font-size: 12px; color: #dedbe6; font-weight: 500; }
+.empty-state strong {
+  font-size: 15px;
+  color: #FFFFFF;
+  font-weight: 600;
+}
 .drop-more { min-width: 110px; flex: 1 0 110px; }
-.plus-icon { display: grid; place-items: center; width: 27px; height: 27px; background: rgba(255,255,255,.065); border-radius: 9px; }
+.plus-icon {
+  display: grid;
+  place-items: center;
+
+  width: 34px;
+  height: 34px;
+
+  background: #292929;
+  color: #FFFFFF;
+  border-radius: 9px;
+}
 .error-message { position: absolute; bottom: 1px; left: 24px; right: 24px; color: #ed9c91; background: #30232b; border: none; border-radius: 5px; display: flex; justify-content: center; align-items: center; gap: 5px; font-size: 10px; overflow: hidden; white-space: nowrap; cursor: pointer; z-index: 6; }
+
+/* Compact Shelf redesign */
+
+.shelf {
+  width: 480px;
+  height: 220px;
+  color: #ffffff;
+}
+
+.shelf-header {
+  top: 11px;
+  left: 18px;
+  right: 18px;
+  height: 22px;
+}
+
+.shelf-header h2 {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.notch-item-count {
+  top: 11px;
+  right: 18px;
+  left: auto;
+  transform: none;
+
+  min-width: 52px;
+  height: 20px;
+  padding: 0 8px;
+
+  background: transparent;
+  border: 1px solid #41d65f;
+  border-radius: 10px;
+
+  color: #ffffff;
+  font-size: 9px;
+}
+
+.drop-zone {
+  top: 43px;
+  left: 18px;
+  right: 18px;
+  bottom: 32px;
+
+  border-radius: 18px;
+  border: 1px dashed #777777;
+  background: transparent;
+}
+
+.drop-zone.dragging {
+  border-color: #41d65f;
+  background: rgba(65, 214, 95, 0.05);
+}
+
+.empty-state strong {
+  font-size: 12px;
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.empty-state,
+.drop-more {
+  font-size: 9px;
+}
+
+.plus-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #262626;
+}
+
+.menu-anchor {
+  position: absolute;
+  right: 0;
+  top: 185px;
+}
+
+.manage-button {
+  width: 36px;
+  height: 16px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid #777777;
+}
+
+.shelf-menu {
+  top: auto;
+  bottom: 23px;
+  background: #161616;
+}
+
+/* Horizontal screenshot layout */
+
+.file-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.file-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  flex: 0 0 98px;
+  width: 98px;
+  height: 108px;
+
+  padding: 8px;
+  border-radius: 9px;
+  background: #151515;
+  border: 1px solid #303030;
+  overflow: hidden;
+}
+
+.file-preview {
+  width: 100%;
+  height: 57px;
+  flex: 0 0 57px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-preview img {
+  max-width: 80px;
+  max-height: 57px;
+  object-fit: contain;
+  border-radius: 5px;
+}
+
+.file-name {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+
+  font-size: 9px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-size {
+  font-size: 8px;
+  color: #999999;
+  margin-top: 4px;
+}
+
+.drop-more {
+  flex: 0 0 80px;
+  min-width: 80px;
+}
