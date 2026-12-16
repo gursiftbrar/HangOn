@@ -292,3 +292,58 @@ button { font: inherit; }
   flex: 0 0 80px;
   min-width: 80px;
 }
+
+/* File selection */
+
+.file-card {
+  cursor: pointer;
+  position: relative;
+  transition: background .16s, border-color .16s;
+}
+
+.file-card.selected {
+  border: 1px solid #41d65f;
+  background: rgba(65, 214, 95, 0.06);
+}
+
+.file-card.selected:hover {
+  border-color: #41d65f;
+}
+
+.file-card.selected .file-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+.file-action {
+  top: 4px;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: #292929;
+  z-index: 5;
+}
+.pin-file {
+  left: 4px;
+  color: #cccccc;
+}
+.pin-file.pinned {
+  color: #41d65f;
+}
+.remove-file {
+  right: 4px;
+  color: #cccccc;
+}
+.remove-file:hover {
+  background: #a83232;
+  color: white;
+}
+
+.pinned-indicator {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  color: #41d65f;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}

@@ -8,7 +8,17 @@ function formatSize(bytes: number) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function FileCard({ item, bridge }: { item: ShelfItem; bridge?: HangOnBridge }) {
+function FileCard({
+  item,
+  bridge,
+  selected,
+  onSelect
+}: {
+  item: ShelfItem;
+  bridge?: HangOnBridge;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   const [thumbnail, setThumbnail] = useState("");
   const isImage = item.type === "screenshot" || /\.(png|jpe?g|webp|heic|tiff|bmp)$/i.test(item.extension);
   useEffect(() => {
@@ -20,7 +30,11 @@ function FileCard({ item, bridge }: { item: ShelfItem; bridge?: HangOnBridge }) 
     return () => { active = false; };
   }, [bridge, item.id, isImage]);
   return (
-    <article className="file-card" title={item.name}>
+    <article
+  className={`file-card ${selected ? "selected" : ""}`}
+  title={item.name}
+  onClick={onSelect}
+>
       <div className="file-preview">
         {thumbnail ? <img src={thumbnail} alt="" draggable={false} /> : item.extension.toLowerCase() === ".pdf" ? (
           <div className="pdf-icon"><FileText size={31} strokeWidth={1.4} /><span>PDF</span></div>
@@ -28,8 +42,42 @@ function FileCard({ item, bridge }: { item: ShelfItem; bridge?: HangOnBridge }) 
       </div>
       <span className="file-name">{item.name}</span>
       <span className="file-size">{formatSize(item.size)}</span>
-      <button className={`file-action pin-file ${item.pinned ? "pinned" : ""}`} aria-label={item.pinned ? "Unpin" : "Pin"} title={item.pinned ? "Unpin" : "Pin"} onClick={() => bridge?.togglePin(item.id)}><Pin size={11} fill={item.pinned ? "currentColor" : "none"} /></button>
-      <button className="file-action remove-file" aria-label={`Remove ${item.name}`} title="Remove from Shelf" onClick={() => bridge?.removeItem(item.id)}><X size={12} /></button>
+      {item.pinned && !selected && (
+        <span className="pinned-indicator" title="Pinned">
+          <Pin size={10} fill="currentColor" />
+        </span>
+      )}
+      
+      {selected && (
+        <>
+          <button
+            className={`file-action pin-file ${item.pinned ? "pinned" : ""}`}
+            aria-label={item.pinned ? "Unpin" : "Pin"}
+            title={item.pinned ? "Unpin" : "Pin"}
+            onClick={event => {
+              event.stopPropagation();
+              bridge?.togglePin(item.id);
+            }}
+          >
+            <Pin
+              size={11}
+              fill={item.pinned ? "currentColor" : "none"}
+            />
+          </button>
+
+          <button
+            className="file-action remove-file"
+            aria-label={`Remove ${item.name}`}
+            title="Remove from Shelf"
+            onClick={event => {
+              event.stopPropagation();
+              bridge?.removeItem(item.id);
+            }}
+          >
+            <X size={12} />
+          </button>
+        </>
+      )}
     </article>
   );
 }
@@ -37,6 +85,7 @@ function FileCard({ item, bridge }: { item: ShelfItem; bridge?: HangOnBridge }) 
 export default function Shelf() {
   const [bridge, setBridge] = useState<HangOnBridge>();
   const [files, setFiles] = useState<ShelfItem[]>([]);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -58,11 +107,27 @@ export default function Shelf() {
     const start = () => { setDragging(true); setMenuOpen(false); };
     const end = () => setDragging(false);
     const reveal = () => {
-      setMenuOpen(false); setDragging(false);
+      setMenuOpen(false);
+      setDragging(false);
+      setSelectedItemId(null);
       root.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
     };
-    const outside = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) setMenuOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setMenuOpen(false); };
+    const outside = (event: PointerEvent) => {
+    if (!menu.current?.contains(event.target as Node)) {
+      setMenuOpen(false);
+    }
+
+    if (!(event.target instanceof Element) ||
+          !event.target.closest(".file-card")) {
+        setSelectedItemId(null);
+      }
+    };
+      const escape = (event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          setMenuOpen(false);
+          setSelectedItemId(null);
+        }
+      };
     window.addEventListener("hangon-drag-start", start);
     window.addEventListener("hangon-drag-end", end);
     window.addEventListener("hangon-shelf-reveal", reveal);
@@ -97,7 +162,19 @@ export default function Shelf() {
           <strong>{dragging ? "Release to add to Shelf" : pinnedOnly ? "No pinned items" : "Drop files here"}</strong>
           <span>{!bridge ? "Connect to HangOn to access files" : "Screenshots appear automatically"}</span>
         </div> : <div className="file-list">
-          {visible.map(item => <FileCard key={item.id} item={item} bridge={bridge} />)}
+          {visible.map(item => (
+            <FileCard
+              key={item.id}
+              item={item}
+              bridge={bridge}
+              selected={selectedItemId === item.id}
+              onSelect={() =>
+                setSelectedItemId(current =>
+                  current === item.id ? null : item.id
+                )
+              }
+            />
+          ))}
           <div className="drop-more"><div className="plus-icon"><Plus size={16} strokeWidth={1.5} /></div><span>Drop more files</span></div>
         </div>}
       </div>
