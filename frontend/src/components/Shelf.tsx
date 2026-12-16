@@ -202,7 +202,11 @@ export default function Shelf() {
   }, []);
   const visible = pinnedOnly ? files.filter(f => f.pinned) : files;
   return (
-    <div className="shelf" ref={root}>
+    <div
+      className="shelf"
+      ref={root}
+      onContextMenu={event => event.preventDefault()}
+    >
       {/* The native window paints the background; React only draws the content. */}
       <div className="notch-item-count">{files.length} {files.length === 1 ? "item" : "items"}</div>
       <header className="shelf-header">
