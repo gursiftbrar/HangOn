@@ -1,7 +1,7 @@
 import sys
 
 from PySide6.QtWidgets import QApplication
-from ui.notch import Notch
+from native.notch import Notch
 
 # starts the application
 def main():

@@ -26,8 +26,8 @@ from PySide6.QtGui import (
     QCursor, QLinearGradient, QImageReader, QPixmap, QIcon, QPen
 )
 
-from ui.pomodoro import PomodoroWidget
-from ui.webview import HangOnWebView
+from native.pomodoro import PomodoroWidget
+from native.webview import HangOnWebView
 
 from services.shelf_manager import ShelfManager
 from services.screenshot_manager import ScreenshotManager
