@@ -1,11 +1,12 @@
 
 import json
 
+from os import path
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal, Slot, QUrl, QMimeData, Qt
+from PySide6.QtCore import QObject, Signal, Slot, QUrl, QMimeData, Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QDrag
-
+from PySide6.QtWidgets import QMessageBox
 
 class HangOnBridge(QObject):
 
@@ -20,6 +21,24 @@ class HangOnBridge(QObject):
         self.manager = shelf_manager
         self.drag_source = drag_source
 
+        # Synchronize Shelf metadata with stored files.
+        self.sync_timer = QTimer(self)
+        self.sync_timer.timeout.connect(self.sync_shelf)
+        self.sync_timer.start(1000)  # Sync every 1 second
+
+        # Check for expired files every 30 minutes.
+        self.cleanup_timer = QTimer(self)
+
+        self.cleanup_timer.timeout.connect(
+            self.cleanup_shelf
+        )
+
+        self.cleanup_timer.start(30 * 60 * 1000)
+
+        # Check for expired files when HangOn starts.
+        QTimer.singleShot(0, self.cleanup_shelf)
+
+
     @Slot(result=str)
     def getItems(self):
 
@@ -27,24 +46,159 @@ class HangOnBridge(QObject):
             self.manager.get_items()
         )
 
+    def sync_shelf(self):
+
+        try:
+
+            if self.manager.remove_missing_items():
+                self.refresh()
+
+        except Exception as error:
+
+            self.errorOccurred.emit(str(error))
+
+    def cleanup_shelf(self):
+
+        try:
+
+            removed, errors = (
+                self.manager.cleanup_expired_items()
+            )
+
+            if removed:
+
+                self.refresh()
+
+                print(f"Shelf cleanup: {removed} expired files removed.")
+
+            for error in errors:
+
+                self.errorOccurred.emit(error)
+
+        except Exception as error:
+
+            self.errorOccurred.emit(str(error))
+
     def refresh(self):
 
         self.shelfChanged.emit(
             self.getItems()
         )
 
+    def confirm_duplicate(self, source, existing):
+
+        dialog = QMessageBox(self.drag_source)
+
+        dialog.setAttribute(
+            Qt.WidgetAttribute.WA_QuitOnClose,
+            False
+        )
+
+        dialog.setWindowTitle("File Already Exists")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+
+        dialog.setText(
+            f'"{Path(source).name}" conflicts with '
+            f'"{existing["name"]}" in your Shelf.'
+        )
+
+        dialog.setInformativeText(
+            "Would you like to replace it or keep both files?"
+        )
+
+        replace = dialog.addButton(
+            "Replace",
+            QMessageBox.ButtonRole.DestructiveRole
+        )
+
+        rename = dialog.addButton(
+            "Rename & Keep Both",
+            QMessageBox.ButtonRole.AcceptRole
+        )
+
+        cancel = dialog.addButton(
+            QMessageBox.StandardButton.Cancel
+        )
+
+        dialog.setDefaultButton(cancel)
+        dialog.setEscapeButton(cancel)
+
+        dialog.exec()
+
+        clicked = dialog.clickedButton()
+
+        if clicked == replace:
+            return "replace"
+
+        if clicked == rename:
+            return "rename"
+
+        return "cancel"
+
     def add_native_file(self, path):
 
         try:
 
-            item = self.manager.add_file(path)
+            source = Path(path)
+
+            if not source.is_file():
+                return False
+
+            # Ignore files dragged back into the same Shelf.
+            if source.resolve().is_relative_to(
+                self.manager.base_dir.resolve()
+            ):
+                return False
+
+            existing = self.manager.find_duplicate(source)
+
+            filename = source.name
+            replace_id = None
+
+            if existing:
+
+                decision = self.confirm_duplicate(
+                    source,
+                    existing
+                )
+
+                if decision == "cancel":
+                    return False
+
+                elif decision == "rename":
+
+                    filename = self.manager.unique_name(
+                        source.name
+                    )
+
+                elif decision == "replace":
+
+                    replace_id = existing["id"]
+                    filename = existing["name"]
+
+                else:
+                    return False
+
+            item = self.manager.add_file(
+                source,
+                move=True,
+                name=filename,
+                replace_id=replace_id
+            )
 
             if item:
+
                 self.refresh()
 
                 self.itemReceived.emit(
                     item["name"]
                 )
+
+                if item.get("warning"):
+                    self.errorOccurred.emit(
+                        item["warning"]
+                    )
 
                 return True
 
@@ -53,6 +207,24 @@ class HangOnBridge(QObject):
             self.errorOccurred.emit(str(error))
 
         return False
+
+    def remove_missing_item(self, item_id):
+
+        item = self.manager.get_item(item_id)
+
+        if not item:
+            return
+
+        path = Path(item["path"])
+
+        print(f"Outgoing file: {path}")
+        print(f"File exists: {path.exists()}")
+
+        if not path.exists():
+
+            if self.manager.remove_item(item_id):
+                self.refresh()
+
 
     @Slot(str)
     def removeItem(self, item_id):
@@ -112,7 +284,29 @@ class HangOnBridge(QObject):
             drag = QDrag(self.drag_source)
             drag.setMimeData(mime_data)
 
-            drag.exec(Qt.DropAction.CopyAction)
+            result = drag.exec(
+                Qt.DropAction.CopyAction
+                | Qt.DropAction.MoveAction,
+                Qt.DropAction.MoveAction
+            )
+
+            # Remove from Shelf after a successful move.
+            if (
+                result == Qt.DropAction.MoveAction
+                or not path.exists()
+            ):
+
+                if self.manager.remove_item(item_id):
+                    self.refresh()
+            else:
+                QTimer.singleShot(
+                    500,
+                    lambda: self.remove_missing_item(item_id)
+                )
+                QTimer.singleShot(
+                    1500,
+                    lambda: self.remove_missing_item(item_id)
+                )
 
         except Exception as error:
 

@@ -224,7 +224,7 @@ class Notch(QWidget):
 
         self.buttons = {}
 
-        for name in ["pomodoro", "shelf"]:
+        for name in ["shelf"]:
 
             button = QPushButton()
             button.setFixedSize(40, 40)
@@ -555,7 +555,7 @@ class Notch(QWidget):
         self.pomodoro.setGeometry(15, 36, w-30, max(1, h-96))
         self.pomodoro.show()
         self.navigation.setGeometry((w-90)//2, h-50, 90, 40)
-        self.navigation.show()
+        self.navigation.hide()
         self.navigation.raise_()
 
     
@@ -601,7 +601,7 @@ class Notch(QWidget):
                 40
             )
 
-            self.navigation.show()
+            self.navigation.hide()
             self.navigation.raise_()
 
         else:
@@ -789,13 +789,17 @@ class Notch(QWidget):
             event.ignore()
             return
 
-        self.receive_files(paths)
-
         event.setDropAction(
             Qt.DropAction.CopyAction
         )
 
         event.accept()
+
+        # Process files after the native drop event finishes.
+        QTimer.singleShot(
+            0,
+            lambda: self.receive_files(paths)
+        )
 
     def receive_files(self, paths):
 

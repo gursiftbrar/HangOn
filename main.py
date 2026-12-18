@@ -8,6 +8,9 @@ def main():
 
     app = QApplication(sys.argv)
 
+    # Keep HangOn running when popups close.
+    app.setQuitOnLastWindowClosed(False)
+
     app.setApplicationName("HangOn")
 
     notch = Notch()
