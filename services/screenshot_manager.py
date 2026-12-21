@@ -17,8 +17,14 @@ class ScreenshotManager(QObject):
 
         self.shelf_manager = shelf_manager
 
-        self.incoming_dir = Path.home() / "Temporary_Files"
-
+        self.incoming_dir = (
+            Path.home()
+            / "Library"
+            / "Application Support"
+            / "HangOn"
+            / "incoming"
+        )
+        
         self.incoming_dir.mkdir(
             parents=True,
             exist_ok=True
