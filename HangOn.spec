@@ -45,6 +45,6 @@ coll = COLLECT(
 app = BUNDLE(
     coll,
     name='HangOn.app',
-    icon=None,
+    icon="assets/HangOn.icns",
     bundle_identifier='com.gursiftbrar.hangon',
 )
