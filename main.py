@@ -5,12 +5,16 @@ from AppKit import (
     NSApplicationActivationPolicyAccessory
 )
 
+from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtWidgets import QApplication
 from native.notch import Notch
 from native.menu_bar import HangOnMenuBar
 from PySide6.QtCore import QTimer
 from services.screenshot_setup import ScreenshotSetup
 from native.welcome import show_welcome
+
+from pathlib import Path
+from PySide6.QtCore import QLockFile
 
 # starts the application
 def main():
@@ -25,6 +29,38 @@ def main():
     NSApplication.sharedApplication().setActivationPolicy_(
         NSApplicationActivationPolicyAccessory
     )
+
+    # Prevent multiple instances of HangOn
+    lock_path = (
+        Path.home()
+        / "Library"
+        / "Application Support"
+        / "HangOn"
+        / "hangon.lock"
+    )
+
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+
+    lock = QLockFile(str(lock_path))
+    lock.setStaleLockTime(0)
+
+    if not lock.tryLock(0):
+
+        if lock.error() == QLockFile.LockError.LockFailedError:
+            QMessageBox.information(
+                None,
+                "HangOn",
+                "HangOn is already running. Check your menu bar."
+            )
+        else:
+            QMessageBox.warning(
+                None,
+                "HangOn",
+                "Unable to acquire the application lock."
+            )
+
+        return
+    
     notch = Notch()
     notch.show()
 
