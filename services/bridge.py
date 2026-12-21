@@ -7,6 +7,9 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal, Slot, QUrl, QMimeData, Qt, QTimer
 from PySide6.QtGui import QDesktopServices, QDrag
 from PySide6.QtWidgets import QMessageBox
+from PySide6.QtGui import QDesktopServices, QDrag, QCursor
+from native.screenshot_drag import ScreenshotDragController
+from PySide6.QtCore import QCoreApplication
 
 class HangOnBridge(QObject):
 
@@ -21,6 +24,13 @@ class HangOnBridge(QObject):
         self.manager = shelf_manager
         self.drag_source = drag_source
 
+        self.screenshot_drag = ScreenshotDragController(
+            self.drag_source
+        )
+
+        QCoreApplication.instance().aboutToQuit.connect(
+            self.screenshot_drag.close
+        )
         # Synchronize Shelf metadata with stored files.
         self.sync_timer = QTimer(self)
         self.sync_timer.timeout.connect(self.sync_shelf)
@@ -43,19 +53,8 @@ class HangOnBridge(QObject):
     def getItems(self):
 
         return json.dumps(
-            self.manager.get_items()
+            self.manager.get_visible_items()
         )
-
-    def sync_shelf(self):
-
-        try:
-
-            if self.manager.remove_missing_items():
-                self.refresh()
-
-        except Exception as error:
-
-            self.errorOccurred.emit(str(error))
 
     def cleanup_shelf(self):
 
@@ -74,6 +73,17 @@ class HangOnBridge(QObject):
             for error in errors:
 
                 self.errorOccurred.emit(error)
+
+        except Exception as error:
+
+            self.errorOccurred.emit(str(error))
+
+    def sync_shelf(self):
+
+        try:
+
+            if self.manager.remove_missing_items():
+                self.refresh()
 
         except Exception as error:
 
@@ -253,6 +263,28 @@ class HangOnBridge(QObject):
             )
         )
 
+    def finish_screenshot_drag(self, item_id, successful):
+
+        if not successful:
+            return
+
+        try:
+
+            item = self.manager.get_item(item_id)
+
+            if not item:
+                return
+
+            if not item.get("pinned", False):
+
+                self.manager.mark_used(item_id)
+
+                self.refresh()
+
+        except Exception as error:
+
+            self.errorOccurred.emit(str(error))
+
     @Slot(str)
     def startFileDrag(self, item_id):
 
@@ -275,6 +307,22 @@ class HangOnBridge(QObject):
             if not path.is_file():
                 return
 
+            # Use native macOS dragging for screenshots.
+            if item["type"] == "screenshot":
+
+                started = self.screenshot_drag.start(
+                    path,
+                    lambda successful: self.finish_screenshot_drag(
+                        item_id,
+                        successful
+                    )
+                )
+
+                if started:
+                    return
+
+                print("Native drag unavailable; using Qt fallback.")
+            
             mime_data = QMimeData()
 
             mime_data.setUrls([
@@ -284,11 +332,20 @@ class HangOnBridge(QObject):
             drag = QDrag(self.drag_source)
             drag.setMimeData(mime_data)
 
+            default_action = (
+                Qt.DropAction.CopyAction
+                if item["type"] == "screenshot"
+                else Qt.DropAction.MoveAction
+            )
+
             result = drag.exec(
                 Qt.DropAction.CopyAction
                 | Qt.DropAction.MoveAction,
-                Qt.DropAction.MoveAction
+                default_action
             )
+            print("Drag result:", result)
+            print("File type:", item["type"])
+            print("Pinned:", item.get("pinned", False))
 
             # Remove from Shelf after a successful move.
             if (
@@ -299,10 +356,23 @@ class HangOnBridge(QObject):
                 if self.manager.remove_item(item_id):
                     self.refresh()
             else:
+                # Hide successfully copied, unpinned screenshots.
+                if (
+                    result == Qt.DropAction.CopyAction
+                    and item["type"] == "screenshot"
+                    and not item.get("pinned", False)
+                    and not self.drag_source.geometry().contains(
+                        QCursor.pos()
+                    )
+                ):
+                    self.manager.mark_used(item_id)
+                    self.refresh()
+
                 QTimer.singleShot(
                     500,
                     lambda: self.remove_missing_item(item_id)
                 )
+
                 QTimer.singleShot(
                     1500,
                     lambda: self.remove_missing_item(item_id)

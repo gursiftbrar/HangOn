@@ -74,7 +74,7 @@ class ShelfManager:
         source_size = source.stat().st_size
         source_hash = None
 
-        for item in self.items:
+        for item in self.get_visible_items():
 
             existing = Path(item["path"])
 
@@ -266,7 +266,7 @@ class ShelfManager:
             try:
 
                 created = datetime.fromisoformat(
-                    item["created_at"]
+                    item.get("used_at") or item["created_at"]
                 )
 
                 if created.timestamp() <= cutoff:
@@ -316,6 +316,18 @@ class ShelfManager:
             None
         )
 
+    def get_visible_items(self):
+
+        return [
+            item
+            for item in self.items
+            if not (
+                item["type"] == "screenshot"
+                and item.get("used", False)
+                and not item.get("pinned", False)
+            )
+        ]
+
     def toggle_pin(self, item_id):
 
         item = self.get_item(item_id)
@@ -329,7 +341,11 @@ class ShelfManager:
         item = self.get_item(item_id)
 
         if item:
+
             item["used"] = True
+
+            item["used_at"] = datetime.now().isoformat()
+
             self.save_items()
 
     def remove_item(self, item_id):

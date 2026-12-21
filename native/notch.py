@@ -105,6 +105,16 @@ class Notch(QWidget):
             Qt.WidgetAttribute.WA_TranslucentBackground
         )
 
+        self.setAttribute(
+            Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow,
+            True
+        )
+
+        self.setAttribute(
+            Qt.WidgetAttribute.WA_ShowWithoutActivating,
+            True
+        )
+
         self.setAcceptDrops(True)
 
         self.screen = QApplication.primaryScreen().geometry()
@@ -179,6 +189,13 @@ class Notch(QWidget):
             self.check_drag_left
         )
 
+        self.hover_timer = QTimer(self)
+
+        self.hover_timer.timeout.connect(
+            self.check_hover
+        )
+
+        self.hover_timer.start(50)
         # ---------------------------------
         # Native Pomodoro
         # ---------------------------------
@@ -354,8 +371,36 @@ class Notch(QWidget):
 
         native_window.setLevel_(NSStatusWindowLevel)
 
-        native_window.setHasShadow_(False)
+        native_window.setHidesOnDeactivate_(False)
 
+        native_window.setHasShadow_(False)
+        native_window.orderFrontRegardless()
+
+    def check_hover(self):
+
+        mouse_position = QCursor.pos()
+
+        # Expand when the cursor enters the collapsed notch.
+        if self.state == "collapsed":
+
+            notch_geometry = self.centered_geometry(
+                self.collapsed_width,
+                self.collapsed_height
+            )
+
+            if notch_geometry.contains(mouse_position):
+                self.expand()
+
+        # Collapse when the cursor leaves the expanded Shelf.
+        elif self.state == "expanded":
+
+            shelf_geometry = self.centered_geometry(
+                self.shelf_width,
+                self.shelf_body_height
+            )
+
+            if not shelf_geometry.contains(mouse_position):
+                self.collapse()
     # ---------------------------------
     # Notch background
     # ---------------------------------
@@ -485,10 +530,12 @@ class Notch(QWidget):
         if self.state != "expanded":
             return
 
-        if not self.geometry().contains(
-            QCursor.pos()
-        ):
-            self.collapse()
+        mouse_position = self.mapFromGlobal(QCursor.pos())
+
+        if self.rect().contains(mouse_position):
+            return
+
+        self.collapse()
 
     # ---------------------------------
     # Widget navigation
@@ -673,7 +720,7 @@ class Notch(QWidget):
 
         self.state = "confirmation"
 
-        count = len(self.manager.get_items())
+        count = len(self.manager.get_visible_items())
 
         self.count_label.setText(
             f"Shelf · {count}"
@@ -707,7 +754,7 @@ class Notch(QWidget):
 
         self.update_navigation()
 
-        count = len(self.manager.get_items())
+        count = len(self.manager.get_visible_items())
 
         self.compact_count.setText(
             f"{count} {'Item' if count == 1 else 'Items'}"
