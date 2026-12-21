@@ -1,8 +1,18 @@
+import os
+import sys
+
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, QFile, QIODevice, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
+
+
+from functools import partial
+from threading import Thread
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from PySide6.QtCore import QCoreApplication
 
 
 class HangOnWebView(QWebEngineView):
@@ -42,10 +52,57 @@ class HangOnWebView(QWebEngineView):
             self.initialize_bridge
         )
 
-        self.load(
-            QUrl("http://localhost:5173")
-        )
+        if (
+            os.environ.get("HANGON_DEV") == "1"
+            and not getattr(sys, "frozen", False)
+        ):
 
+            self.load(
+                QUrl("http://localhost:5173")
+            )
+
+        else:
+
+            frontend_dir = (
+                Path(__file__).resolve().parents[1]
+                / "frontend"
+                / "dist"
+            )
+
+            handler = partial(
+                SimpleHTTPRequestHandler,
+                directory=str(frontend_dir)
+            )
+
+            self.frontend_server = ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                handler
+            )
+
+            self.server_thread = Thread(
+                target=self.frontend_server.serve_forever,
+                daemon=True
+            )
+
+            self.server_thread.start()
+
+            port = self.frontend_server.server_address[1]
+
+            QCoreApplication.instance().aboutToQuit.connect(
+                self.stop_frontend_server
+            )
+
+            self.load(
+                QUrl(f"http://127.0.0.1:{port}/")
+            )
+
+    def stop_frontend_server(self):
+
+        if hasattr(self, "frontend_server"):
+
+            self.frontend_server.shutdown()
+            self.frontend_server.server_close()
+            
     def initialize_bridge(self, success):
 
         if not success:
