@@ -1,32 +1,92 @@
-# React + TypeScript + Vite
+# HangOn Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The React and TypeScript frontend for HangOn, a macOS productivity
+application that transforms the MacBook notch into an interactive
+file shelf.
 
-Currently, two official plugins are available:
+## Overview
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The frontend provides the interactive shelf interface and communicates
+with the Python backend through a custom communication bridge.
 
-## React Compiler
+## Features
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Interactive file shelf
+- Drag-and-drop interactions
+- Dynamic file rendering
+- Responsive interface components
+- Animated UI transitions
+- Python backend integration
 
-## Expanding the Oxlint configuration
+## Technology Stack
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+| Technology | Purpose |
+| :--- | :--- |
+| React | Component-based user interface |
+| TypeScript | Type-safe application logic |
+| Vite | Development server and production bundling |
+| CSS | Styling, layouts, and animations |
+| Oxlint | Code quality and static analysis |
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## Getting Started
+
+### Prerequisites
+
+- Node.js
+- npm
+
+### Install Dependencies
+
+```bash
+cd frontend
+npm install
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+### Run Development Server
+
+```bash
+npm run dev
+```
+
+### Build for Production
+
+```bash
+npm run build
+```
+
+### Run Linter
+
+```bash
+npm run lint
+```
+
+## Backend Integration
+
+The frontend communicates with the Python and Qt (PySide6)
+backend through a custom bridge.
+
+The backend handles:
+
+- File storage and persistence
+- Screenshot detection
+- Native window management
+- Notch positioning and resizing
+- macOS filesystem interactions
+
+The frontend handles:
+
+- Rendering shelf contents
+- User interactions
+- Visual feedback
+- Component styling and layout
+
+Full desktop functionality requires the Python backend.
+
+## Main Project
+
+For application installation, demonstrations, and release downloads,
+visit the [HangOn repository](../README.md).
+
+---
+
+Developed by [Gursift Brar](https://github.com/gursiftbrar).
