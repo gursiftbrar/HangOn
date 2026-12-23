@@ -104,6 +104,7 @@ frontend using a custom communication bridge.
 - **Persistent Storage** — Maintains shelf contents across
   application restarts.
 
+
 ## Feedback
 
 HangOn is currently in public beta. Bug reports, feature requests,
@@ -111,6 +112,15 @@ and feedback are always welcome.
 
 [Report a Bug](https://github.com/gursiftbrar/HangOn/issues/new) ·
 [Request a Feature](https://github.com/gursiftbrar/HangOn/issues/new)
+
+## License
+
+Copyright © 2026 Gursift Brar. All rights reserved.
+
+The source code is publicly available for viewing and educational
+reference. Redistribution, modification, and commercial use require
+prior written permission from the author, except where otherwise
+permitted by law or applicable third-party licenses.
 
 ---
 
